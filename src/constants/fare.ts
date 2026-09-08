@@ -1,0 +1,5 @@
+export const FARE_CONFIG = {
+  BASE_FARE: 50,
+  DISTANCE_RATE_PER_KM: 12,
+  TIME_RATE_PER_MINUTE: 2,
+} as const;

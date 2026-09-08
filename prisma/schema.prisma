@@ -1,0 +1,287 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  RIDER
+  DRIVER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum VehicleType {
+  CAR
+  BIKE
+  AUTO
+}
+
+enum DocumentType {
+  DRIVING_LICENSE
+  VEHICLE_RC
+  INSURANCE
+  IDENTITY_PROOF
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RideStatus {
+  REQUESTED
+  ACCEPTED
+  DRIVER_ARRIVING
+  DRIVER_ARRIVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  RIDE
+  PAYMENT
+  SYSTEM
+  SUPPORT
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String     @id @default(uuid())
+  name         String
+  email        String     @unique
+  phone        String     @unique
+  passwordHash String
+  role         Role       @default(RIDER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  driver          Driver?
+  ridesAsRider    Ride[]           @relation("RiderRides")
+  payments        Payment[]
+  ratingsGiven    Rating[]
+  supportTickets  SupportTicket[]
+  notifications   Notification[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Driver {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  licenseNumber     String   @unique
+  isOnline          Boolean  @default(false)
+  isVerified        Boolean  @default(false)
+  currentLatitude   Float?
+  currentLongitude  Float?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicles  Vehicle[]
+  documents DriverDocument[]
+  rides     Ride[]           @relation("DriverRides")
+  ratings   Rating[]
+
+  @@index([isOnline, isVerified])
+  @@map("drivers")
+}
+
+model Vehicle {
+  id          String      @id @default(uuid())
+  driverId    String
+  vehicleType VehicleType
+  brand       String
+  model       String
+  plateNumber String      @unique
+  color       String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([driverId])
+  @@map("vehicles")
+}
+
+model DriverDocument {
+  id                 String              @id @default(uuid())
+  driverId           String
+  documentType       DocumentType
+  documentUrl        String
+  verificationStatus VerificationStatus  @default(PENDING)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([driverId])
+  @@map("driver_documents")
+}
+
+model Ride {
+  id                   String        @id @default(uuid())
+  riderId              String
+  driverId             String?
+  pickupAddress        String
+  destinationAddress   String
+  pickupLatitude       Float
+  pickupLongitude      Float
+  destinationLatitude  Float
+  destinationLongitude Float
+  estimatedDistance    Float
+  estimatedDuration    Float
+  estimatedFare        Float
+  finalFare            Float?
+  status               RideStatus    @default(REQUESTED)
+  paymentStatus        PaymentStatus @default(PENDING)
+  requestedAt          DateTime      @default(now())
+  acceptedAt           DateTime?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  rider         User               @relation("RiderRides", fields: [riderId], references: [id])
+  driver        Driver?            @relation("DriverRides", fields: [driverId], references: [id])
+  statusHistory RideStatusHistory[]
+  payment       Payment?
+  rating        Rating?
+  supportTickets SupportTicket[]
+
+  @@index([riderId])
+  @@index([driverId])
+  @@index([status])
+  @@map("rides")
+}
+
+model RideStatusHistory {
+  id        String     @id @default(uuid())
+  rideId    String
+  status    RideStatus
+  changedBy String
+  createdAt DateTime   @default(now())
+
+  ride Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
+
+  @@index([rideId])
+  @@map("ride_status_history")
+}
+
+model Payment {
+  id                    String        @id @default(uuid())
+  rideId                String        @unique
+  riderId               String
+  amount                Float
+  method                PaymentMethod @default(CASH)
+  status                PaymentStatus @default(PENDING)
+  transactionReference  String        @unique @default(uuid())
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  ride  Ride @relation(fields: [rideId], references: [id])
+  rider User @relation(fields: [riderId], references: [id])
+
+  @@index([riderId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  rideId    String   @unique
+  riderId   String
+  driverId  String
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ride   Ride   @relation(fields: [rideId], references: [id])
+  rider  User   @relation(fields: [riderId], references: [id])
+  driver Driver @relation(fields: [driverId], references: [id])
+
+  @@index([driverId])
+  @@map("ratings")
+}
+
+model SupportTicket {
+  id          String         @id @default(uuid())
+  userId      String
+  rideId      String?
+  subject     String
+  description String
+  status      TicketStatus   @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user User  @relation(fields: [userId], references: [id])
+  ride Ride? @relation(fields: [rideId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("support_tickets")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
